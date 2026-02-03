@@ -1,77 +1,100 @@
-import os 
+from typing import Any, List
+import streamlit as st
+from backend.core import run_llm
 
 
-from dotenv import load_dotenv
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import RunnablePassthrough
-from operator import itemgetter
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.messages import HumanMessage
-from langchain_core.runnables.config import P
-from langchain_ollama import ChatOllama, OllamaEmbeddings 
-from langchain_pinecone import PineconeVectorStore
+def _format_sources(context_docs: List[Any]) -> List[str]:
+    """Format source documents into a list of source strings."""
+    return [
+        str(meta.get("source") or "Unknown")
+        for doc in (context_docs or [])
+        if (meta := (getattr(doc, "metadata", None) or {})) is not None
+    ]
 
 
-load_dotenv()
-
-print("Initializing components...")
-
-embeddings = OllamaEmbeddings(model="nomic-embed-text")
-llm = ChatOllama(model="gemma3:latest")
- 
-vectorstore = PineconeVectorStore(
-index_name=os.environ["INDEX_NAME"], embedding=embeddings
-)
-
-retriever= vectorstore.as_retriever(search_kwargs={"k":3})
-
-prompt_template = ChatPromptTemplate.from_template(
-    """Answer the question based only on the following context:
-    {context}
-    Question: {question} 
-    Provide a detailed answer:"""
-)
-
-def create_retrieval_chain_with_lcel(): 
-    retrieval_chain = (
-        RunnablePassthrough.assign(context=itemgetter("question") | retriever | format_docs)
-        | prompt_template 
-        | llm 
-        | StrOutputParser()
+def main():
+    """Main Streamlit application."""
+    st.set_page_config(
+        page_title="LangChain RAG Q&A",
+        page_icon="🤖",
+        layout="wide"
     )
-    return retrieval_chain
+    
+    st.title("🤖 LangChain RAG Q&A System")
+    st.markdown("Ask questions about your documents using Retrieval Augmented Generation")
+    
+    # Initialize session state for chat history
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
+    
+    # Display chat history
+    for message in st.session_state.messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+            if "sources" in message:
+                with st.expander("📚 Sources"):
+                    for source in message["sources"]:
+                        st.markdown(f"- {source}")
+    
+    # Chat input
+    if prompt := st.chat_input("Ask a question about your documents..."):
+        # Add user message to chat history
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        
+        # Display user message
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        
+        # Get response from LLM
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
+                try:
+                    result = run_llm(prompt)
+                    answer = result.get("answer", "I couldn't find an answer.")
+                    source_docs = result.get("source_documents", [])
+                    sources = _format_sources(source_docs)
+                    
+                    # Display answer
+                    st.markdown(answer)
+                    
+                    # Display sources
+                    if sources:
+                        with st.expander("📚 Sources"):
+                            for source in sources:
+                                st.markdown(f"- {source}")
+                    
+                    # Add assistant message to chat history
+                    st.session_state.messages.append({
+                        "role": "assistant",
+                        "content": answer,
+                        "sources": sources
+                    })
+                    
+                except Exception as e:
+                    error_msg = f"Error: {str(e)}"
+                    st.error(error_msg)
+                    st.session_state.messages.append({
+                        "role": "assistant",
+                        "content": error_msg
+                    })
+    
+    # Sidebar
+    with st.sidebar:
+        st.header("ℹ️ About")
+        st.markdown("""
+        This application uses:
+        - **LangChain** for RAG pipeline
+        - **Ollama** for embeddings and LLM
+        - **Pinecone** for vector storage
+        - **Streamlit** for the interface
+        """)
+        
+        if st.button("Clear Chat History"):
+            st.session_state.messages = []
+            st.rerun()
 
 
+if __name__ == "__main__":
+    main()
 
-def retrieval_chain_without_lcel(query: str): 
-    docs = retriever.invoke(query)
-
-    context = format_docs(docs)
-    messages = prompt_template.format_messages(context=context, question=query)
-
-    response = llm.invoke(messages)
-
-    return response.content
-
-
-def format_docs(docs): 
-    """Format retrieved documents into a single string."""
-    return "\n\n".join(doc.page_content for doc in docs)
-
-if __name__ == "__main__": 
-    print("Retrieving...")
-
-    query = "what is an index"
-
-    # Without RAG
-    # res_raw = llm.invoke([HumanMessage(content=query)])
-
-
-    # WIthtout LCEL
-    res_raw = retrieval_chain_without_lcel(query)
-
-    #With LCEL 
-    retrieval_chain = create_retrieval_chain_with_lcel()
-    res_raw = retrieval_chain.invoke({"question": query})
-    print("\nAnswer:")
-    print(res_raw)
+# Made with Bob
