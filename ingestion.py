@@ -1,16 +1,17 @@
 import os
+
 from dotenv import load_dotenv
 from langchain_community.document_loaders import TextLoader
 from langchain_ollama import OllamaEmbeddings
-from langchain_text_splitters import CharacterTextSplitter
 from langchain_pinecone import PineconeVectorStore
+from langchain_text_splitters import CharacterTextSplitter
 
 load_dotenv()
 
 if __name__ == "__main__":
     print("Ingesting...")
-    print(os.environ['PINECONE_API_KEY'])
-    loader= TextLoader("/Users/levganzha/Onboarding/langchain-course/mediumblog1.txt")
+    print(os.environ["PINECONE_API_KEY"])
+    loader = TextLoader("/Users/levganzha/Onboarding/langchain-course/mediumblog1.txt")
     document = loader.load()
 
     print("splitting...")
@@ -20,8 +21,8 @@ if __name__ == "__main__":
 
     embeddings = OllamaEmbeddings(model="nomic-embed-text")
 
-
     print("injesting...")
-    PineconeVectorStore.from_documents(texts, embeddings, index_name=os.environ['INDEX_NAME'])
+    PineconeVectorStore.from_documents(
+        texts, embeddings, index_name=os.environ["INDEX_NAME"]
+    )
     print("finish")
-    
